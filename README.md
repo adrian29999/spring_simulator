@@ -31,6 +31,6 @@ pip3 install -r requirements.txt
 ## Usage
 
 ```bash
-python3 spring_sim.py
+python3 spring_simulator.py
 ```
 
