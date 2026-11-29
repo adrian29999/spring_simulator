@@ -6,9 +6,11 @@
 
 VARIABLES 
 
+g = 9.81 = gravity (m/s^2)
 m = mass (kg)
 k = stiffness (N/m)
 c = damping coefficient (N*s/m)
+mu = friction coefficient unitless
 zeta = damping ratio unitless
 wn = natural frequency (rad/s)
 discriminant = zeta**2 -1
@@ -45,7 +47,8 @@ critical damping: zeta = 1, c = 2*sqrt(k*m)
 Fast-zeta button: fast_zeta_formula(err_pct/100), or fast_zeta_scan if
 v0 != 0 or Ki > 0, or approximate when PID is on
 Equation of motion: m*x'' + c*x' + k*x = F
-PID force: F = kp*e + ki*integral(e) + kd*(-v)     
+PID force: F = kp*e + ki*integral(e) + kd*(-v)
+Friction force = μmg
 
 PID in the characteristic equation (setpoint = 0, so e = -x):
   m*s^3 + (c + kd)*s^2 + (k + kp)*s + ki = 0
@@ -145,7 +148,7 @@ Validation:
   Exact' and 'z Formula vs Scan'. Both error graphs use plain linear y axes
   that are re-fitted to their own data.
   Phase portrait: the x and v axes are refitted together and always have the
-  same span (+-the largest |x| or |v|, plus 5% padding), so the scales are equal.
+  same span (+-the largest |x| or |v|, plus 5% extra space), so the scales are equal.
   RK4 Error vs Exact: RK4 position minus the exact analytic solution.
   only available with PID off. With PID on there is no exact reference, so the
   graph and the max|err| / MAE numbers show n/a.
@@ -155,14 +158,7 @@ Validation:
   
 LIMITATIONS / CLARIFICATIONS 
 
-1. Ki has nothing to do in the normal setup. The setpoint is 0 and the spring
-   rests at 0, so there is no error to remove. Integral action exists to fight
-   a constant disturbance (a constant force, like gravity) or a nonzero setpoint.
-   Here Ki can only slow or destabilize the PID response, and Kp is simply a
-   stiffer spring. With a setpoint and Ki = 0, the equilibrium is
-   kp*setpoint/(k+kp).
-   
-2. RK4 numerical stability: RK4 needs |lambda_max|*dt < ~2.8. With PID on, large
+1. RK4 numerical stability: RK4 needs |lambda_max|*dt < ~2.8. With PID on, large
    c_eff and small m give a fast pole near -(c+Kd)/m; e.g. m=1, c=15, Kd=20,
    dt=0.1 blows up (~10**18), while dt <= 0.05 is fine.
 
@@ -175,29 +171,21 @@ iii.[Wild Overcorrection] -> Next step pulls back harder into opposite direction
 iv.[Exponential Feedback] -> Values amplify every step, rocket to ~10**18
 
 
-3. Slow Ki pole: the ignored third root is around -ki/k_eff.
+2. Slow Ki pole: the ignored third root is around -ki/k_eff.
    The amplitude is very small, even a 0.1% band is enough to catch it,
    so with Ki > 0 the settling time does not follow the displayed zeta and wn.
    The "Ki root-ignoring error" block shows how far the displayed roots are from
    the true theoretical cubic roots.
    
-4. The PID is ideal: no actuator speed/force limitations, saturation, delay,
+3. The PID is ideal: no actuator speed/force limitations, saturation, delay,
    noise or anti-windup. Kd = 20 costs nothing, on real hardware active damping
    needs a velocity sensor and actuator.
    
-5. Gravity / orientation: x is measured from the spring's rest length and gravity
-   is not modelled. A vertical spring would have its rest position shifted by
-   m*g/k, but the horizontal spring in this simulation does not.
-   
-6. Degrees of freedom: the mass can only move along one axis (back and forth).
+4. Degrees of freedom: the mass can only move along one axis (back and forth).
    In the real world it could also move up, down, left or right, which is
    ignored here.
-   
-7. Physical condition: only linear viscous friction is used, as opposed to
-   dry Coulomb friction. Things like spring mass, air drag, and sound generation
-   are treated as negligible
 
-8. The Ki term is NOT integrated by RK4. The state vector given to RK4 is only
+5. The Ki term is NOT integrated by RK4. The state vector given to RK4 is only
    [x, v], the integral of the error is not a third RK4 state. Instead
    integral_error is held constant across the four RK4 stages of a step and
    then updated afterwards with a rectangle rule (integral += e*dt, with e
@@ -211,8 +199,9 @@ iv.[Exponential Feedback] -> Values amplify every step, rocket to ~10**18
 ALL VARIABLES IN CODE
 
 Settings and parameters
+G = gravity
 SETTLE_FRAC: fixed settling band (0.1% of travel)
-p: dict of all parameters (m, k, c, x0, v0, dt, err_pct, setpoint, kp, ki, kd, pid_on)
+p: dict of all parameters (m, k, c, x0, v0, dt, err_pct, setpoint, kp, ki, kd, pid_on, mu)
 t_end: current simulation length (s)
 T_END_LONG: long t_end preset (15 s)
 T_END_SHORT: short t_end preset (5 s)
