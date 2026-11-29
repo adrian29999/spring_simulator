@@ -5,32 +5,32 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.widgets import Slider, CheckButtons, Button
 
+SETTLE_FRAC = 1e-3
 
-
-SETTLE_FRAC = 1e-3   
-
-p: dict[str, Any] = dict(m=1.0, k=10.0, c=0, x0=1.0, v0=0.0, dt=0.001, err_pct=5.0,
-         setpoint=0.0, kp=0.0, ki=0.0, kd=0.0, pid_on=False)
+#starting vals
+p: dict[str, Any] = dict(m=1.0, k=10.0, c=1, x0=1.0, v0=0.0, dt=0.01, err_pct=5.0,
+         setpoint=0.0, kp=50, ki=4.5, kd=9.7, pid_on=False,
+         mu=0.1)
+G = 9.81
 t_end = 15
+#dont change = all caps
 T_END_LONG = 15
-T_END_SHORT = 5
+T_END_SHORT = 3
 
 tolerance = 1e-5
 
 b_nthn = 'lightgray'
 b_hover = 'skyblue'
 b_na = 'red'
-b_scan = 'khaki'   
+b_scan = 'khaki'
 
 ZETA_CRIT = 1.0
-
-
 
 def fast_zeta_formula(tol_frac):
     log_inv = -np.log(tol_frac)
     return float(log_inv / np.sqrt(np.pi**2 + log_inv**2))
 
-
+#plotting position
 def response_x(q, zeta, t):
     k_eff, _ = effective(q)
     m = q['m']
@@ -45,7 +45,7 @@ def response_x(q, zeta, t):
     with np.errstate(all='ignore'):
         return np.real(np.exp(np.outer(t, eigvals)) @ (coef * eigvecs[0, :]))
 
-
+#second method for fast zeta
 def fast_zeta_scan(q, tol_frac, t_stop):
     k_eff, _ = effective(q)
     m = q['m']
@@ -63,12 +63,12 @@ def fast_zeta_scan(q, tol_frac, t_stop):
         elif out[-1] + 1 < len(t):
             ts = t[out[-1] + 1]
         else:
-            continue   
+            continue
         if ts < best_ts - 1e-12:
             best_z, best_ts = float(z), ts
     return best_z
 
-
+#if scan is possible or no
 def zeta_fast_info(q):
     tol = q['err_pct'] / 100.0
     z_formula = fast_zeta_formula(tol)
@@ -79,16 +79,13 @@ def zeta_fast_info(q):
         return (z_scan if z_scan is not None else z_formula), True
     return z_formula, False
 
-
 def zeta_fast_for(q):
     return zeta_fast_info(q)[0]
-
 
 def effective(q):
     if q['pid_on']:
         return q['k'] + q['kp'], q['c'] + q['kd']
     return q['k'], q['c']
-
 
 def equilibrium(q):
     if not q['pid_on']:
@@ -97,7 +94,7 @@ def equilibrium(q):
         return q['setpoint']
     return q['kp'] * q['setpoint'] / (q['k'] + q['kp'])
 
-
+#scan for error band time
 def band_time(x_hist, t_hist, center, threshold):
     if not np.all(np.isfinite(x_hist)):
         return None
@@ -107,7 +104,6 @@ def band_time(x_hist, t_hist, center, threshold):
         if abs(x_hist[idx] - center) > threshold:
             return t_hist[idx + 1]
     return t_hist[0]
-
 
 def root_error(m, c_eff, k_eff, ki, approx):
     true_roots = np.roots([m, c_eff, k_eff, ki])
@@ -119,13 +115,12 @@ def root_error(m, c_eff, k_eff, ki, approx):
         out.append((e, 100.0 * e / abs(a) if abs(a) > 0 else 0.0))
     return out
 
-
 def zeta_and_wn(m, k, c):
     wn = np.sqrt(k / m)
     zeta = c / (2 * np.sqrt(k * m))
     return zeta, wn
 
-
+#for snap buttons
 def snap_targets(q, z):
     k_eff, c_eff = effective(q)
     kp_e = q['kp'] if q['pid_on'] else 0.0
@@ -141,7 +136,6 @@ def snap_targets(q, z):
     t_kp = (c_on**2) / (4.0 * z**2 * m) - q['k'] if m > 0 else float('inf')
     return {'m': t_m, 'k': t_k, 'c': t_c, 'kp': t_kp, 'kd': t_kd}
 
-
 def eigen_info(m, k, c, z_fast=None, band_pct=None):
     zeta, wn = zeta_and_wn(m, k, c)
     if zeta == 0:
@@ -155,7 +149,7 @@ def eigen_info(m, k, c, z_fast=None, band_pct=None):
         wd = wn * np.sqrt(1 - zeta ** 2)
         l1, l2 = -zeta * wn + 1j * wd, -zeta * wn - 1j * wd
         overshoot = 100 * np.exp(-np.pi * zeta / np.sqrt(1 - zeta ** 2))
-        return (l1, l2, zeta, wn, f'Underdamped, fast for {band_pct:.1f}% band ({overshoot:.1f}% OS).')
+        return (l1, l2, zeta, wn, f'Underdamped, fast for {band_pct:.1f}% band \n ({overshoot:.1f}% Overshoot).')
     if discriminant < 0:
         wd = wn * np.sqrt(1 - zeta ** 2)
         l1, l2 = -zeta * wn + 1j * wd, -zeta * wn - 1j * wd
@@ -163,7 +157,6 @@ def eigen_info(m, k, c, z_fast=None, band_pct=None):
     l1 = -zeta * wn + wn * np.sqrt(discriminant)
     l2 = -zeta * wn - wn * np.sqrt(discriminant)
     return (l1, l2, zeta, wn, 'Overdamped, slow non-oscillatory.')
-
 
 def analytical_x(t, m, k, c, x0, v0):
     zeta, wn = zeta_and_wn(m, k, c)
@@ -180,43 +173,136 @@ def analytical_x(t, m, k, c, x0, v0):
     C2 = x0 - C1
     return C1 * np.exp(l1 * t) + C2 * np.exp(l2 * t)
 
-
 def closed_loop_matrix(q):
     m = q['m']
     return np.array([[0.0, 1.0],
                      [-(q['k'] + q['kp']) / m, -(q['c'] + q['kd']) / m]])
 
+#coulumb friction
+def friction_reference_x(q, t_hist):
+    m, k, c = q['m'], q['k'], q['c']
+    ff = friction_limit(q)
+    #friction force is ff
+    out = np.empty_like(t_hist)
+    x, v, t0, i0 = q['x0'], q['v0'], 0.0, 0
+    len_t_hist = len(t_hist)
+    time_tol = 1e-6
+
+    def phase_x(tt, x_e, y0, v_init):
+        return x_e + analytical_x(tt, m, k, c, y0, v_init)
+
+    for _ in range(100000):
+        #initial index i0
+        if i0 >= len_t_hist:
+            break
+        if v == 0.0:
+            f0 = -k * x
+            if abs(f0) <= ff:
+                out[i0:] = x
+                break
+            slip_dir = float(np.sign(f0))
+        else:
+            slip_dir = float(np.sign(v))
+        #shifted equilibrium position x_e
+        x_e = -slip_dir * ff / k
+        # displacement from that shifted position 
+        y0, v_init = x - x_e, v
+        # tau is time at slip minus t0
+        tau = t_hist[i0:] - t0
+        xs = phase_x(tau, x_e, y0, v_init)
+        vs = (phase_x(tau + time_tol, x_e, y0, v_init) - phase_x(tau - time_tol, x_e, y0, v_init)) / (2 * time_tol)
+        stopped = np.nonzero(slip_dir * vs[1:] <= 0.0)[0]
+        if len(tau) < 2 or len(stopped) == 0:
+            out[i0:] = xs
+            break
+        j = int(stopped[0]) + 1
+        lo, hi = tau[j - 1], tau[j]
+        for _ in range(60):
+            mid = 0.5 * (lo + hi)
+            v_mid = (phase_x(mid + time_tol, x_e, y0, v_init) - phase_x(mid - time_tol, x_e, y0, v_init)) / (2 * time_tol)
+            if slip_dir * v_mid > 0.0:
+                lo = mid
+            else:
+                hi = mid
+        tau_stop = 0.5 * (lo + hi)
+        n_fill = int(np.searchsorted(tau, tau_stop, side='left'))
+        out[i0:i0 + n_fill] = xs[:n_fill]
+        x, v = float(phase_x(tau_stop, x_e, y0, v_init)), 0.0
+        t0 += tau_stop
+        i0 += n_fill
+    return out
 
 def reference_x(q, t_hist):
     if q['pid_on']:
         return None
+    if friction_limit(q) > 0:
+        return friction_reference_x(q, t_hist)
     return analytical_x(t_hist, q['m'], q['k'], q['c'], q['x0'], q['v0'])
 
-
-
-def derivative(state, params, integral_error):
+#for pid
+def derivative(state, params, integral_error, fric_force=0.0):
     x, v = state
     force = 0.0
     if params['pid_on']:
         error = params['setpoint'] - x
         force += params['kp'] * error + params['ki'] * integral_error + params['kd'] * (-v)
-    acceleration = (force - params['c'] * v - params['k'] * x) / params['m']
+    acceleration = (force - params['c'] * v - params['k'] * x - fric_force) / params['m']
     return np.array([v, acceleration])
 
-
-def rk4_step(state, params, dt, integral_error):
-    k1 = derivative(state, params, integral_error)
-    k2 = derivative(state + dt / 2 * k1, params, integral_error)
-    k3 = derivative(state + dt / 2 * k2, params, integral_error)
-    k4 = derivative(state + dt * k3, params, integral_error)
+#derivative approxing
+def rk4_step(state, params, dt, integral_error, fric_force=0.0):
+    k1 = derivative(state, params, integral_error, fric_force)
+    k2 = derivative(state + dt / 2 * k1, params, integral_error, fric_force)
+    k3 = derivative(state + dt / 2 * k2, params, integral_error, fric_force)
+    k4 = derivative(state + dt * k3, params, integral_error, fric_force)
     return state + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
 
+#force normal to the ground
+def friction_limit(params):
+    return params['mu'] * params['m'] * G
+
+def applied_force(x, v, params, integral_error):
+    force = -params['k'] * x
+    if params['pid_on']:
+        force += (params['kp'] * (params['setpoint'] - x) + params['ki'] * integral_error
+                  + params['kd'] * (-v))
+    return force
+
+def friction_step(state, params, dt, integral_error, ff):
+    remaining = dt
+    for _ in range(8):
+        if remaining <= 0.0:
+            break
+        x, v = state
+        if v == 0.0:
+            f0 = applied_force(x, 0.0, params, integral_error)
+            if abs(f0) <= ff:
+                return np.array([x, 0.0])
+            slip_dir = float(np.sign(f0))
+        else:
+            slip_dir = float(np.sign(v))
+        fric = slip_dir * ff
+        trial = rk4_step(state, params, remaining, integral_error, fric)
+        if trial[1] * slip_dir > 0.0:
+            return trial
+        lo, hi = 0.0, remaining
+        for _ in range(40):
+            mid = 0.5 * (lo + hi)
+            if rk4_step(state, params, mid, integral_error, fric)[1] * slip_dir > 0.0:
+                lo = mid
+            else:
+                hi = mid
+        tau = 0.5 * (lo + hi)
+        x_stop = rk4_step(state, params, tau, integral_error, fric)[0]
+        state = np.array([x_stop, 0.0])
+        remaining -= tau
+    return state
 
 def run_simulation(params, t_stop):
     state = np.array([params['x0'], params['v0']])
     integral_error = 0.0
     t = 0.0
-    n_steps = int(round(t_stop / params['dt']))   
+    n_steps = int(round(t_stop / params['dt']))
     t_hist = np.zeros(n_steps + 1)
     x_hist = np.zeros(n_steps + 1)
     v_hist = np.zeros(n_steps + 1)
@@ -224,9 +310,13 @@ def run_simulation(params, t_stop):
     x_hist[0] = params['x0']
     v_hist[0] = params['v0']
 
+    ff = friction_limit(params)
     for i in range(1, n_steps + 1):
         e = params['setpoint'] - state[0]
-        state = rk4_step(state, params, params['dt'], integral_error)
+        if ff > 0:
+            state = friction_step(state, params, params['dt'], integral_error, ff)
+        else:
+            state = rk4_step(state, params, params['dt'], integral_error)
         integral_error += e * params['dt']
         t += params['dt']
 
@@ -242,24 +332,26 @@ def run_simulation(params, t_stop):
             rk4_error_hist = x_hist - ref
     return t_hist, x_hist, v_hist, rk4_error_hist
 
-
 fig = plt.figure(figsize=(14, 7))
 fig.suptitle('Spring Simulation With PID', fontsize=22, x=0.5, ha='center')
 
+#min and max and current vals
 slider_specs = [
     ('m',        1, 10,  p['m'],        'mass m (kg)'),
     ('k',        0.05, 35,  p['k'],        'stiffness k (N/m)'),
-    ('c',        0.0, 15,  p['c'],        'damping c (N·s/m)'),
+    ('c',        0.0, 50,  p['c'],        'damping c (N·s/m)'),
+    ('mu',       0.0, 1.0, p['mu'],       'surface friction μ'),
     ('x0',      -1.0, 1.0, p['x0'],       'initial x0 (m)'),
     ('v0',      -2.0, 2.0, p['v0'],       'initial v0 (m/s)'),
     ('dt',      0.001, 0.1, p['dt'],     'RK4 step dt (s)'),
-    ('err_pct',  0.5, 20.0, p['err_pct'], 'band 2 (% travel)'),   
+    ('err_pct',  0.5, 20.0, p['err_pct'], 'band 2 (% travel)'),
     ('kp',       0.0, 50,  p['kp'],       'Kp (N/m)'),
-    ('ki',       0.0, 10,  p['ki'],       'Ki (N/(m·s))'),
+    ('ki',       0.0, 20,  p['ki'],       'Ki (N/(m·s))'),
     ('kd',       0.0, 20,  p['kd'],       'Kd (N·s/m)'),
 ]
 
 sliders = {}
+# starting y value pct
 y = 0.88
 for slider_key, min_val, max_val, start, slider_label in slider_specs:
     ax_s = fig.add_axes((0.12, y, 0.205, 0.025))
@@ -268,13 +360,11 @@ for slider_key, min_val, max_val, start, slider_label in slider_specs:
     y -= 0.038
 y -= 0.05
 
-
 def current_params():
     q = dict(p)
     for key in sliders:
         q[key] = sliders[key].val
     return q
-
 
 def make_snap_cb(target_key, z_func):
     def on_snap_click(_event):
@@ -284,9 +374,9 @@ def make_snap_cb(target_key, z_func):
         sliders[target_key].set_val(val)
     return on_snap_click
 
+SNAP_KEYS = ['m', 'k', 'c', 'kp', 'kd']
 
-SNAP_KEYS = ['m', 'k', 'c', 'kp', 'kd']   # no Ki: see notes
-
+#snap buttons w colors
 crit_snap_buttons = {}
 for snap_key in SNAP_KEYS:
     pos = sliders[snap_key].ax.get_position()
@@ -294,7 +384,6 @@ for snap_key in SNAP_KEYS:
     crit_btn = Button(ax_crit_snap, 'Crit', color=b_nthn, hovercolor=b_hover)
     crit_btn.on_clicked(make_snap_cb(snap_key, lambda q: ZETA_CRIT))
     crit_snap_buttons[snap_key] = crit_btn
-
 fast_snap_buttons = {}
 for snap_key in SNAP_KEYS:
     pos = sliders[snap_key].ax.get_position()
@@ -303,7 +392,6 @@ for snap_key in SNAP_KEYS:
     fast_btn.label.set_fontsize(7)
     fast_btn.on_clicked(make_snap_cb(snap_key, zeta_fast_for))
     fast_snap_buttons[snap_key] = fast_btn
-
 
 ax_chk = fig.add_axes((0.05, y, 0.12, 0.05))
 chk = CheckButtons(ax_chk, ['enable PID'], [p['pid_on']])
@@ -363,8 +451,6 @@ ax_zeta_error.set_ylabel('x(z formula) - x(z scan) (m)', fontsize=7)
 ax_zeta_error.set_xlim(0, t_end)
 ax_zeta_error.set_ylim(-1, 1)
 
-
-
 def fit_y(ax, values):
     values = np.asarray(values, dtype=float)
     values = values[np.isfinite(values)]
@@ -375,7 +461,6 @@ def fit_y(ax, values):
     pad = 0.05 * (hi - lo) if hi > lo else max(abs(hi) * 0.05, 1e-12)
     ax.set_ylim(lo - pad, hi + pad)
 
-
 def fit_phase(ax, x_vals, v_vals):
     vals = np.concatenate([np.asarray(x_vals, dtype=float), np.asarray(v_vals, dtype=float)])
     vals = vals[np.isfinite(vals)]
@@ -385,13 +470,11 @@ def fit_phase(ax, x_vals, v_vals):
     ax.set_xlim(-lim, lim)
     ax.set_ylim(-lim, lim)
 
-
 def fmt(z):
     if isinstance(z, complex):
         sign = '+' if z.imag >= 0 else '-'
         return f'{z.real:.3f} {sign} {abs(z.imag):.3f}j'
     return f'{z:.3f}'
-
 
 def update_snap_colors(buttons, targets, ok_color=b_nthn):
      for name, target_val in targets.items():
@@ -402,13 +485,13 @@ def update_snap_colors(buttons, targets, ok_color=b_nthn):
             buttons[name].ax.set_facecolor(col)
             buttons[name].color = col
 
-
 def redraw(_=None):
     for key in sliders:
         p[key] = sliders[key].val
 
     k_eff, c_eff = effective(p)
 
+#plotting the results into the empty arrays
     t_hist, x_hist, v_hist, rk4_error_hist = run_simulation(p, t_end)
     line_x.set_data(t_hist, x_hist)
     line_v.set_data(t_hist, v_hist)
@@ -437,11 +520,13 @@ def redraw(_=None):
         zeta_diff = x_formula - x_scan
         line_zeta_error.set_data(t_hist, zeta_diff)
         fit_y(ax_zeta_error, zeta_diff)
-    
-    
-    settle_time = error_band_time = None   
-    if c_eff > 0:
+
+    settle_time = error_band_time = None
+    ff_now = friction_limit(p)
+    if c_eff > 0 or ff_now > 0:
         final_destination = equilibrium(p)
+        if ff_now > 0 and v_hist[-1] == 0.0:
+            final_destination = x_hist[-1]
         travel = abs(p['x0'] - final_destination)
         scale = travel if travel > 0 else 1.0
 
@@ -482,6 +567,14 @@ def redraw(_=None):
 
     pm, pc, pk = p['m'], p['c'], p['k']
 
+#text popups
+    if ff_now > 0:
+        fric_text = (f'  Coulomb: -{ff_now:.2f}*sign(v) N (mu={p["mu"]:.2f})\n'
+                     f'  rest band +-{ff_now / k_eff:.3f} m about x_eq (Ki=0)\n')
+        fric_note = '  zeta/snap/scan: viscous part only\n'
+    else:
+        fric_text = fric_note = ''
+
     if p['pid_on']:
         force_line = f'  F = {p["kp"]:.1f}*e + {p["ki"]:.1f}*int(e) - {p["kd"]:.1f}*v'
         A2 = closed_loop_matrix(p)
@@ -505,6 +598,7 @@ def redraw(_=None):
         f'Newton\'s 2nd law:\n'
         f'  {pm:.2f}*x\'\' + {pc:.2f}*x\' + {pk:.2f}*x = F(t)\n'
         f'{force_line}\n'
+        f'{fric_text}'
         f'Effective constants (Ki root ignored):\n'
         f'  c_eff=c+Kd={c_eff:.2f}  k_eff=k+Kp={k_eff:.2f}\n'
         f'  {pm:.2f}*s^2 + {c_eff:.2f}*s + {k_eff:.2f} = 0\n'
@@ -533,6 +627,7 @@ def redraw(_=None):
         f'  Red = out of slider range\n'
         f'  Khaki = z from scan (approximate)\n'
         f'  (Kp/Kd targets assume PID on)\n'
+        f'{fric_note}'
     )
 
     if p['pid_on']:
@@ -543,13 +638,21 @@ def redraw(_=None):
         val_header = 'Validation: n/a (PID on, no exact ref)'
     else:
         ki_err_text = 'Ki root-ignoring error: n/a (PID off)\n'
-        val_header = 'Validation: RK4 vs analytic (PID off)'
+        val_header = ('Validation: RK4 vs piecewise analytic' if ff_now > 0
+                      else 'Validation: RK4 vs analytic (PID off)')
+
+    if v_hist[-1] == 0.0:
+        rest_text = (f'Rest position (v=0 at t_end):\n'
+                     f'  x = {x_hist[-1]:+.4f} m   |x - 0| = {abs(x_hist[-1]):.4f} m\n')
+    else:
+        rest_text = 'Rest position: still moving at t_end\n'
 
     info_b.set_text(
         f'{snap_text}'
         f'{ki_err_text}'
         f'{val_header}\n'
         f'{val_text}'
+        f'{rest_text}'
     )
 
     update_snap_colors(crit_snap_buttons, crit_t)
@@ -557,17 +660,13 @@ def redraw(_=None):
 
     fig.canvas.draw_idle()
 
-
 for slider_name in sliders:
     sliders[slider_name].on_changed(redraw)
 
-
 def on_check(check_label):
-    #check if pid is on
     if check_label == 'enable PID':
         p['pid_on'] = not p['pid_on']
     redraw()
-
 
 def set_t_end(new_t_end):
     global t_end
@@ -577,11 +676,9 @@ def set_t_end(new_t_end):
     ax_rk4_error.set_xlim(0, t_end)
     ax_zeta_error.set_xlim(0, t_end)
 
-
 def on_tend(_event):
     set_t_end(T_END_SHORT if t_end == T_END_LONG else T_END_LONG)
     redraw()
-
 
 def on_reset(_event):
     for s in sliders.values():
@@ -596,7 +693,6 @@ def on_reset(_event):
     set_t_end(T_END_LONG)
     redraw()
 
-
 btn_reset.on_clicked(on_reset)
 btn_tend.on_clicked(on_tend)
 
@@ -604,3 +700,4 @@ chk.on_clicked(on_check)
 
 redraw()
 plt.show()
+
