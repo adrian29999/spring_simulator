@@ -6,6 +6,7 @@ An interactive mass-spring-damper simulator with an optional PID controller, bui
 
 - Mass-spring-damper model: `m·x'' + c·x' + k·x = F`
 - Optional PID controller (Kp, Ki, Kd)
+- Adjustable mass, stiffness, damping, surface friction, etc.
 - RK4 time integration
 - Live plots: position and velocity vs time, phase portrait, RK4 error vs exact solution, and formula-vs-scan fast-zeta comparison
 - Two settling-time markers: a fixed 0.1% band and an adjustable "band 2"
